@@ -22,16 +22,19 @@ class TestRelationType:
     """Tests for RelationType enum."""
 
     def test_all_relation_types(self):
-        """Test all 9 relation types exist."""
+        """Test all relation types exist."""
         expected = [
             "causes", "fixes", "supports", "opposes",
-            "follows", "supersedes", "derives", "part_of", "related"
+            "follows", "supersedes", "derives", "part_of", "related", "wiki"
         ]
         actual = [rt.value for rt in RelationType]
         assert sorted(actual) == sorted(expected)
 
     def test_relation_type_values(self):
         """Test specific relation type values."""
+        from mcp_memoria.db.models import RelationType as DatabaseType
+
+        assert RelationType.WIKI.value == DatabaseType.WIKI.value == "wiki"
         assert RelationType.CAUSES.value == "causes"
         assert RelationType.FIXES.value == "fixes"
         assert RelationType.SUPERSEDES.value == "supersedes"

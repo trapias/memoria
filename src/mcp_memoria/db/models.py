@@ -44,6 +44,7 @@ class RelationType(str, Enum):
     SUPERSEDES = "supersedes"  # A replaces B
     DERIVES = "derives"  # A is derived from B
     PART_OF = "part_of"  # A is component of B
+    WIKI = "wiki"  # Derived from a reference in memory content
     RELATED = "related"  # Generic connection
 
 

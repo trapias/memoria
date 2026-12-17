@@ -37,6 +37,7 @@ class RelationType(str, Enum):
     PART_OF = "part_of"  # A is part of B
 
     # Generic
+    WIKI = "wiki"  # Derived from a reference in memory content
     RELATED = "related"  # Generic correlation
 
 

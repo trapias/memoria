@@ -1167,7 +1167,7 @@ class MemoriaServer:
             output = [f"Found {len(neighbors)} related memories:\n"]
             for n in neighbors:
                 output.append(
-                    f"  - {n['memory_id']} ({n['relation_type']}, depth={n['depth']})"
+                    f"  - {n['memory_id']} ({n['relation']}, depth={n['depth']})"
                 )
             return "\n".join(output)
 

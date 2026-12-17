@@ -92,3 +92,15 @@ async def test_implicit_project_neighbors_apply_filters_before_limit(store):
         await store.upsert("semantic", [1.0, 0.0], payload, id=str(UUID(int=n)))
     neighbors = await graph._get_project_neighbors(seed, {seed}, limit=1, filters={"scope": "a"})
     assert [n["memory_id"] for n in neighbors] == [allowed]
+
+
+async def test_related_formats_wiki_relation_from_graph_manager():
+    from mcp_memoria.server import MemoriaServer
+
+    neighbor = {"memory_id": str(uuid4()), "depth": 1, "relation": "wiki"}
+    graph = SimpleNamespace(get_neighbors=AsyncMock(return_value=[neighbor]))
+    server = SimpleNamespace(_get_graph_manager=AsyncMock(return_value=graph))
+    text = await MemoriaServer._handle_tool(
+        server, "memoria_related", {"memory_id": str(uuid4()), "relation_types": ["wiki"]}
+    )
+    assert neighbor["memory_id"] in text and "wiki" in text
