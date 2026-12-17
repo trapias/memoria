@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,7 @@ from starlette.routing import Mount, Route
 from mcp_memoria.config.settings import Settings, get_settings
 from mcp_memoria.core.graph_types import RelationType
 from mcp_memoria.core.memory_manager import MemoryManager
-from mcp_memoria.core.memory_types import MemoryType
+from mcp_memoria.core.memory_types import MemoryType, RecallResult
 from mcp_memoria.utils.datetime_utils import parse_datetime, parse_temporal_query
 
 # Check PostgreSQL availability for graph and work tracking features
@@ -778,7 +779,12 @@ class MemoriaServer:
                 return [TextContent(type="text", text=f"Error: {str(e)}")]
 
     async def _handle_tool(
-        self, name: str, args: dict[str, Any], *, access_filter: dict[str, Any] | None = None
+        self,
+        name: str,
+        args: dict[str, Any],
+        *,
+        access_filter: dict[str, Any] | None = None,
+        result_transform: Callable[[list[RecallResult]], Awaitable[list[RecallResult]]] | None = None,
     ) -> str:
         """Handle individual tool calls.
 
@@ -786,6 +792,7 @@ class MemoriaServer:
             name: Tool name
             args: Tool arguments
             access_filter: Server-supplied Qdrant filter for recall and search.
+            result_transform: Host projection of authorized results before formatting.
 
         Returns:
             Result string
@@ -867,6 +874,8 @@ class MemoriaServer:
                 filters=read_filters or None,
             )
 
+            if result_transform is not None:
+                results = await result_transform(results)
             if not results:
                 return "No memories found matching your query."
 
@@ -927,6 +936,8 @@ class MemoriaServer:
                 filters=read_filters or None,
             )
 
+            if result_transform is not None:
+                results = await result_transform(results)
             if not results:
                 return "No memories found matching your criteria."
 
