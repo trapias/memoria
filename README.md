@@ -400,6 +400,22 @@ Browser interface at [localhost:3000](http://localhost:3000) with:
 |`memoria_reflect`    |LLM reasoning over memories (synthesis, timeline, comparison, analysis)|
 |`memoria_observe`    |Find memory clusters and generate higher-level observations          |
 
+### Optional recall explanations
+
+Pass `explain: true` to `memoria_recall` to append an `Explanation` JSON line
+to each result. The rank is one-based. `similarity` is the cosine score when
+available. Hybrid recall orders results by `rrf_score`, the sum of the
+semantic, keyword and graph contributions shown for that hit. The legacy
+`score` field keeps its original meaning. Compact mode omits the excerpt.
+Only channels that returned the authorized memory appear in `found_by`.
+
+By default ties keep their original order. To prefer a reviewed procedure
+on equal scores, set `MEMORIA_VERIFIED_PROCEDURES` to a JSON object mapping
+`sha256((memory_id + "\n" + full_text).encode("utf-8")).hexdigest()` to an
+ISO 8601 review timestamp. Only the exact reviewed ID and content qualify.
+A date supplied in memory metadata alone cannot affect ranking. Remove the
+entry to revoke the preference and reload the server configuration.
+
 ### Knowledge Graph Tools *(require PostgreSQL)*
 
 |Tool                   |Description                               |
@@ -1195,4 +1211,3 @@ Contributions are welcome! Please read CONTRIBUTING.md before opening a PR.
 ## License
 
 Distributed under the **Apache 2.0** license — free for personal and commercial use.
-

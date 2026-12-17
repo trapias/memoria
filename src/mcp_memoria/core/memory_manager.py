@@ -16,6 +16,7 @@ from mcp_memoria.core.memory_types import (
     create_memory,
 )
 from mcp_memoria.core.multi_recall import MultiRecall
+from mcp_memoria.core.recall_explanation import explain_hit, verified_at
 from mcp_memoria.core.working_memory import WorkingMemory
 from mcp_memoria.embeddings.chunking import ChunkingConfig, TextChunker
 from mcp_memoria.embeddings.embedding_cache import EmbeddingCache
@@ -246,6 +247,7 @@ class MemoryManager:
         text_match: str | None = None,
         hybrid: bool = False,
         graph_manager: Any | None = None,
+        explain: bool = False,
     ) -> list[RecallResult]:
         """Recall memories similar to a query.
 
@@ -257,6 +259,7 @@ class MemoryManager:
             filters: Additional filters
             text_match: Optional keyword that must appear in content
             hybrid: If True, use multi-strategy recall with RRF fusion
+            explain: Include per-hit ranking evidence after filtering.
             graph_manager: Optional GraphManager for graph-based retrieval
 
         Returns:
@@ -294,6 +297,8 @@ class MemoryManager:
                 limit=limit,
                 min_score=min_score,
                 filters=filters,
+                explain=explain,
+                verified_procedures=self.settings.verified_procedures,
             )
 
             # Log action
@@ -357,8 +362,19 @@ class MemoryManager:
             await self.consolidator.boost_on_access_batch(boost_items)
 
         # Sort by score and limit
-        deduped_results.sort(key=lambda x: x.score, reverse=True)
+        reviews = self.settings.verified_procedures
+        deduped_results.sort(
+            key=lambda hit: (hit.score, verified_at(hit.memory, reviews) is not None),
+            reverse=True,
+        )
         deduped_results = deduped_results[:limit]
+        if explain:
+            for rank, hit in enumerate(deduped_results, 1):
+                hit.explanation = explain_hit(
+                    hit.memory, rank, hit.score,
+                    terms=(filters or {}).get("__text_match", ""),
+                    reviewed=verified_at(hit.memory, reviews),
+                )
 
         # Log action
         self.working_memory.add_to_history(

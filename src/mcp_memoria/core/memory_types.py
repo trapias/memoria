@@ -34,6 +34,7 @@ class MemoryItem(BaseModel):
     importance: float = Field(default=0.5, ge=0.0, le=1.0)
     tags: list[str] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
+    matched_passage: str | None = Field(default=None, exclude=True, repr=False)
 
     def to_payload(self) -> dict[str, Any]:
         """Convert to Qdrant payload format.
@@ -92,6 +93,7 @@ class MemoryItem(BaseModel):
             return cls(
                 id=id,
                 content=content,
+                matched_passage=payload.get("content") if payload.get("is_chunk") else None,
                 memory_type=MemoryType(payload.get("memory_type", "episodic")),
                 created_at=parse_datetime(payload.get("created_at"), "created_at"),
                 updated_at=parse_datetime(payload.get("updated_at"), "updated_at"),
@@ -218,6 +220,7 @@ class RecallResult(BaseModel):
     memory: MemoryItem
     score: float
     distance: float | None = None
+    explanation: dict[str, Any] | None = Field(default=None, exclude=True)
 
     @property
     def relevance(self) -> str:

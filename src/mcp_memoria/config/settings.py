@@ -1,5 +1,6 @@
 """Application settings and configuration."""
 
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -99,6 +100,10 @@ class Settings(BaseSettings):
     default_memory_type: Literal["episodic", "semantic", "procedural"] = Field(
         default="episodic",
         description="Default memory type for storage",
+    )
+    verified_procedures: dict[str, datetime] = Field(
+        default_factory=dict,
+        description="Trusted SHA-256(id + newline + procedure text) to review date. Only breaks ties.",
     )
     default_recall_limit: int = Field(
         default=5,

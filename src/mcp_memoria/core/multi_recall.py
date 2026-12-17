@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from mcp_memoria.core.memory_types import MemoryItem, MemoryType, RecallResult
+from mcp_memoria.core.recall_explanation import explain_hit, verified_at
 from mcp_memoria.embeddings.ollama_client import OllamaEmbedder
 from mcp_memoria.storage.qdrant_store import QdrantStore, SearchResult
 
@@ -89,6 +90,8 @@ class MultiRecall:
         limit: int = 5,
         min_score: float = 0.5,
         filters: dict[str, Any] | None = None,
+        explain: bool = False,
+        verified_procedures: dict[str, datetime] | None = None,
     ) -> list[RecallResult]:
         """Run multi-strategy recall with RRF fusion.
 
@@ -126,6 +129,13 @@ class MultiRecall:
         if isinstance(results[1], Exception):
             logger.warning(f"Keyword strategy failed: {results[1]}")
 
+        if verified_procedures:
+            for channel in (semantic_results, keyword_results):
+                channel.sort(
+                    key=lambda hit: (hit[2], verified_at(hit[1], verified_procedures) is not None),
+                    reverse=True,
+                )
+
         # Run graph strategy seeded from top semantic result
         graph_results: list[tuple[str, MemoryItem]] = []
         if self.graph_manager and semantic_results:
@@ -139,7 +149,9 @@ class MultiRecall:
 
         # RRF fusion
         fused = self._rrf_fuse(
-            semantic_results, keyword_results, graph_results
+            semantic_results, keyword_results, graph_results,
+            explain=explain, query=query, verified_procedures=verified_procedures,
+            required_terms=(filters or {}).get("__text_match", ""),
         )
 
         # Return top results
@@ -321,6 +333,11 @@ class MultiRecall:
         semantic_results: list[tuple[str, MemoryItem, float]],
         keyword_results: list[tuple[str, MemoryItem, float]],
         graph_results: list[tuple[str, MemoryItem]],
+        *,
+        explain: bool = False,
+        query: str = "",
+        required_terms: str = "",
+        verified_procedures: dict[str, datetime] | None = None,
     ) -> list[RecallResult]:
         """Fuse results from multiple strategies using Reciprocal Rank Fusion.
 
@@ -334,40 +351,52 @@ class MultiRecall:
         Returns:
             Fused and sorted RecallResults
         """
-        # Accumulate RRF scores per parent_id
-        rrf_scores: dict[str, float] = {}
+        # Keep each vote once, keyed by logical memory and retrieval channel.
+        votes: dict[str, dict[str, float]] = {}
         memories: dict[str, MemoryItem] = {}
         original_scores: dict[str, float] = {}
 
         # Semantic contributions
         for rank, (pid, memory, score) in enumerate(semantic_results, 1):
-            rrf_scores[pid] = rrf_scores.get(pid, 0) + _rrf_score(rank, self.semantic_weight)
+            votes[pid] = {"semantic": _rrf_score(rank, self.semantic_weight)}
             memories[pid] = memory
             original_scores[pid] = score
 
         # Keyword contributions
         for rank, (pid, memory, _quality) in enumerate(keyword_results, 1):
-            rrf_scores[pid] = rrf_scores.get(pid, 0) + _rrf_score(rank, self.keyword_weight)
+            votes.setdefault(pid, {})["keyword"] = _rrf_score(rank, self.keyword_weight)
             if pid not in memories:
                 memories[pid] = memory
 
         # Graph contributions
         for rank, (pid, memory) in enumerate(graph_results, 1):
-            rrf_scores[pid] = rrf_scores.get(pid, 0) + _rrf_score(rank, self.graph_weight)
+            votes.setdefault(pid, {})["graph"] = _rrf_score(rank, self.graph_weight)
             if pid not in memories:
                 memories[pid] = memory
 
-        # Build sorted results
-        sorted_pids = sorted(rrf_scores.keys(), key=lambda p: rrf_scores[p], reverse=True)
+        reviews = {pid: verified_at(mem, verified_procedures) for pid, mem in memories.items()}
+        sorted_pids = sorted(
+            votes, key=lambda p: (sum(votes[p].values()), reviews[p] is not None), reverse=True
+        )
 
         results = []
-        for pid in sorted_pids:
-            # Use original semantic score if available, otherwise RRF score normalized
-            score = original_scores.get(pid, rrf_scores[pid])
+        for rank, pid in enumerate(sorted_pids, 1):
+            # Keep the legacy score for callers that do not request diagnostics.
+            score = original_scores.get(pid, sum(votes[pid].values()))
+            info = None
+            if explain:
+                terms = required_terms
+                if "keyword" in votes[pid]:
+                    terms = f"{terms} {query}".strip()
+                info = explain_hit(
+                    memories[pid], rank, original_scores.get(pid),
+                    contributions=votes[pid], terms=terms, reviewed=reviews[pid],
+                )
             results.append(
                 RecallResult(
                     memory=memories[pid],
                     score=score,
+                    explanation=info,
                 )
             )
 

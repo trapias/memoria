@@ -1,6 +1,7 @@
 """MCP Server for Memoria - AI Memory System."""
 
 import asyncio
+import json
 import logging
 from pathlib import Path
 from typing import Any
@@ -161,6 +162,11 @@ class MemoriaServer:
                                 "type": "boolean",
                                 "default": False,
                                 "description": "If true, return compact results (id, preview, tags only) to save tokens",
+                            },
+                            "explain": {
+                                "type": "boolean",
+                                "default": False,
+                                "description": "Include rank, matching channels, similarity and RRF contributions when applicable.",
                             },
                             "hybrid": {
                                 "type": "boolean",
@@ -856,6 +862,7 @@ class MemoriaServer:
                 min_score=args.get("min_score", 0.5),
                 text_match=args.get("text_match"),
                 hybrid=args.get("hybrid", False),
+                explain=args.get("explain", False),
                 graph_manager=self.graph_manager,
                 filters=read_filters or None,
             )
@@ -882,6 +889,11 @@ class MemoriaServer:
                         f"   Content: {r.memory.content}\n"
                         f"   Tags: {', '.join(r.memory.tags) if r.memory.tags else 'none'}\n"
                     )
+                if args.get("explain") and r.explanation:
+                    info = dict(r.explanation)
+                    if compact:
+                        info.pop("passage", None)
+                    output.append("   Explanation: " + json.dumps(info, ensure_ascii=False))
             return "\n".join(output)
 
         elif name == "memoria_search":
@@ -1173,7 +1185,6 @@ class MemoriaServer:
             if not suggestions:
                 return f"No relation suggestions found for {args['memory_id']}"
 
-            import json
             return json.dumps([s.model_dump_for_api() for s in suggestions], indent=2)
 
         # Work tracking tools
@@ -1436,8 +1447,6 @@ class MemoriaServer:
         @self.server.read_resource()
         async def read_resource(uri: str) -> str:
             """Read a resource."""
-            import json
-
             if uri == "memoria://stats":
                 stats = self.memory_manager.get_stats()
                 return json.dumps(stats, indent=2, default=str)
