@@ -5,12 +5,12 @@ from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
-from mcp.server import Server
 from mcp.types import ListToolsRequest
 
 from mcp_memoria.config.settings import Settings
 from mcp_memoria.db.exceptions import RecordNotFoundError
 from mcp_memoria.db.models import SessionStatus, WorkSession
+from mcp_memoria.mcp_compat import Server
 from mcp_memoria.server import MemoriaServer
 from mcp_memoria.work.work_tracker import WorkTracker
 
@@ -42,11 +42,12 @@ async def test_mcp_schema_explains_confirmation_and_defaults_to_false():
         ListToolsRequest(method="tools/list"),
     )
     tool = next(t for t in response.root.tools if t.name == "memoria_work_start")
-    flag = tool.inputSchema["properties"]["confirm_parallel"]
+    schema = tool.model_dump(by_alias=True)["inputSchema"]
+    flag = schema["properties"]["confirm_parallel"]
     assert flag["type"] == "boolean"
     assert flag["default"] is False
     assert "user explicitly confirms" in flag["description"]
-    assert "confirm_parallel" not in tool.inputSchema["required"]
+    assert "confirm_parallel" not in schema["required"]
 
 
 @pytest.mark.asyncio

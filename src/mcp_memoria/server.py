@@ -7,11 +7,11 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from mcp.server import Server
 from mcp.server.sse import SseServerTransport
 from mcp.server.stdio import stdio_server
 from mcp.types import (
     Resource,
+    ResourceLink,
     TextContent,
     Tool,
 )
@@ -23,6 +23,7 @@ from mcp_memoria.config.settings import Settings, get_settings
 from mcp_memoria.core.graph_types import RelationType
 from mcp_memoria.core.memory_manager import MemoryManager
 from mcp_memoria.core.memory_types import MemoryType, RecallResult
+from mcp_memoria.mcp_compat import Server
 from mcp_memoria.utils.datetime_utils import parse_datetime, parse_temporal_query
 
 # Check PostgreSQL availability for graph and work tracking features
@@ -766,10 +767,12 @@ class MemoriaServer:
             ]
 
         @self.server.call_tool()
-        async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
+        async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent | ResourceLink]:
             """Handle tool calls."""
             try:
                 result = await self._handle_tool(name, arguments)
+                if isinstance(result, list):
+                    return result
                 return [TextContent(type="text", text=result)]
             except Exception as e:
                 # Log full traceback for debugging, but only return safe error message
@@ -785,7 +788,7 @@ class MemoriaServer:
         *,
         access_filter: dict[str, Any] | None = None,
         result_transform: Callable[[list[RecallResult]], Awaitable[list[RecallResult]]] | None = None,
-    ) -> str:
+    ) -> str | list[TextContent | ResourceLink]:
         """Handle individual tool calls.
 
         Args:
@@ -795,7 +798,7 @@ class MemoriaServer:
             result_transform: Host projection of authorized results before formatting.
 
         Returns:
-            Result string
+            Result string or ordered MCP text and resource links from an extension.
         """
         # A hosting server can restrict reads independently of client-supplied arguments.
         read_filters: dict[str, Any] = {"__filter": access_filter} if access_filter else {}
@@ -1458,6 +1461,7 @@ class MemoriaServer:
         @self.server.read_resource()
         async def read_resource(uri: str) -> str:
             """Read a resource."""
+            uri = str(uri)
             if uri == "memoria://stats":
                 stats = self.memory_manager.get_stats()
                 return json.dumps(stats, indent=2, default=str)
