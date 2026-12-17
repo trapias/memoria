@@ -132,7 +132,7 @@ class MultiRecall:
             try:
                 top_id = semantic_results[0][0]  # parent_id
                 graph_results = await self._graph_strategy(
-                    top_id, memory_types, limit * 2
+                    top_id, memory_types, limit * 2, filters
                 )
             except Exception as e:
                 logger.warning(f"Graph strategy failed: {e}")
@@ -205,7 +205,8 @@ class MultiRecall:
         """
         # Build filter with text match
         keyword_filters = dict(filters) if filters else {}
-        keyword_filters["__text_match"] = query
+        # MatchText terms are ANDed. Keep any explicit constraint from the caller.
+        keyword_filters["__text_match"] = f"{keyword_filters.get('__text_match', '')} {query}".strip()
 
         all_results: list[SearchResult] = []
         for memory_type in memory_types:
@@ -240,6 +241,7 @@ class MultiRecall:
         seed_memory_id: str,
         memory_types: list[MemoryType],
         limit: int,
+        filters: dict[str, Any] | None = None,
     ) -> list[tuple[str, MemoryItem]]:
         """Graph neighbor traversal strategy.
 
@@ -255,26 +257,64 @@ class MultiRecall:
             memory_id=seed_memory_id,
             depth=2,
             include_content=False,
+            project_filters=filters,
         )
 
-        # Fetch memory content for each neighbor from Qdrant
-        results = []
-        type_values = {mt.value for mt in memory_types}
+        # Fetch only eligible points. Preserve traversal order, not Qdrant point order.
+        results: dict[str, MemoryItem] = {}
+        batch_size = 64
+        for start in range(0, len(neighbors), batch_size):
+            batch = neighbors[start : start + batch_size]
+            ids = {n["memory_id"] for n in batch}
+            for neighbor in batch:
+                ids.update(neighbor.get("path", []))
+            ids.discard(seed_memory_id)
+            if not ids:
+                continue
+            visible = await self._filtered_points(ids, memory_types, filters)
+            for neighbor in batch:
+                point = visible.get(neighbor["memory_id"])
+                if point is None:
+                    continue
+                # A two-hop result must not reveal a connection through a hidden node.
+                path = neighbor.get("path", [])
+                if any(mid != seed_memory_id and mid not in visible for mid in path):
+                    continue
+                parent = point.payload.get("parent_id", point.id)
+                if parent == seed_memory_id or parent in results:
+                    continue
+                results[parent] = MemoryItem.from_payload(parent, point.payload)
+                if len(results) >= limit:
+                    return list(results.items())
+        return list(results.items())
 
-        for neighbor in neighbors[:limit]:
-            mid = neighbor["memory_id"]
-            # Try each collection to find the memory
-            for collection in type_values:
-                found = await self.vector_store.get(
-                    collection=collection,
-                    ids=[mid],
+    async def _filtered_points(
+        self,
+        ids: set[str],
+        memory_types: list[MemoryType],
+        filters: dict[str, Any] | None,
+    ) -> dict[str, SearchResult]:
+        """Resolve point and parent IDs under the same constraints as the seed."""
+        conditions = {**(filters or {}), "__memory_ids": list(ids)}
+        visible: dict[str, SearchResult] = {}
+        for memory_type in memory_types:
+            offset = None
+            while True:
+                # Many chunks can share a parent. One page need not cover every ID.
+                points, offset = await self.vector_store.scroll(
+                    collection=memory_type.value, filter_conditions=conditions, offset=offset
                 )
-                if found:
-                    memory = MemoryItem.from_payload(mid, found[0].payload)
-                    results.append((mid, memory))
+                for point in points:
+                    parent = point.payload.get("parent_id", point.id)
+                    if point.id in ids:
+                        visible[point.id] = point
+                    if parent in ids:
+                        visible.setdefault(parent, point)
+                if ids.issubset(visible):
+                    return visible
+                if offset is None:
                     break
-
-        return results
+        return visible
 
     def _rrf_fuse(
         self,

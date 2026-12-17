@@ -384,6 +384,7 @@ class MemoryManager:
         limit: int = 10,
         sort_by: str = "relevance",
         text_match: str | None = None,
+        filters: dict[str, Any] | None = None,
     ) -> list[RecallResult]:
         """Advanced search with filters.
 
@@ -398,11 +399,12 @@ class MemoryManager:
             limit: Maximum results
             sort_by: Sort order
             text_match: Optional keyword that must appear in content
+            filters: Additional restrictions applied to both vector and scroll searches.
 
         Returns:
             List of RecallResults
         """
-        filters = {}
+        filters = dict(filters or {})
 
         if tags:
             filters["tags"] = tags

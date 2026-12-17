@@ -349,6 +349,7 @@ class GraphManager:
         depth: int = 1,
         relation_types: list[RelationType] | None = None,
         include_content: bool = False,
+        project_filters: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         """Get neighboring memories up to N hops away.
 
@@ -360,6 +361,8 @@ class GraphManager:
             depth: Maximum traversal depth (1-5)
             relation_types: Filter by relation types
             include_content: Include memory content from Qdrant
+            project_filters: Restrict implicit neighbors before their candidate limit.
+                Explicit PostgreSQL paths still need authorization by the caller.
 
         Returns:
             List of neighbor info dicts
@@ -389,6 +392,7 @@ class GraphManager:
                     memory_id=memory_id,
                     exclude_ids={n["memory_id"] for n in neighbors} | {memory_id},
                     limit=10,
+                    filters=project_filters,
                 )
                 neighbors.extend(project_neighbors)
 
@@ -406,6 +410,7 @@ class GraphManager:
         memory_id: str,
         exclude_ids: set[str],
         limit: int = 10,
+        filters: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         """Find memories in the same project as implicit neighbors.
 
@@ -425,9 +430,10 @@ class GraphManager:
             project = None
             for collection in ["episodic", "semantic", "procedural"]:
                 try:
-                    source_results = await self._qdrant.get(
+                    source_results, _ = await self._qdrant.scroll(
                         collection=collection,
-                        ids=[memory_id],
+                        filter_conditions={**(filters or {}), "__memory_ids": [memory_id]},
+                        limit=1,
                     )
                     if source_results:
                         project = source_results[0].payload.get("project")
@@ -442,14 +448,18 @@ class GraphManager:
             implicit = []
             for collection in ["episodic", "semantic", "procedural"]:
                 try:
-                    points, _ = await self._qdrant.scroll(
-                        collection=collection,
-                        filter_conditions={"project": project},
-                        limit=limit,
-                    )
-                    for point in points:
-                        pid = str(point.id)
-                        if pid not in exclude_ids:
+                    offset = None
+                    while True:
+                        points, offset = await self._qdrant.scroll(
+                            collection=collection,
+                            filter_conditions={**(filters or {}), "project": project},
+                            limit=limit,
+                            offset=offset,
+                        )
+                        for point in points:
+                            pid = point.payload.get("parent_id", str(point.id))
+                            if pid in exclude_ids:
+                                continue
                             implicit.append({
                                 "memory_id": pid,
                                 "depth": 1,
@@ -459,6 +469,10 @@ class GraphManager:
                                 "project": project,
                             })
                             exclude_ids.add(pid)
+                            if len(implicit) >= limit:
+                                return implicit
+                        if offset is None:
+                            break
                 except Exception:
                     continue
 

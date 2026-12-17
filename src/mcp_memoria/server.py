@@ -771,16 +771,21 @@ class MemoriaServer:
                 # Return user-friendly error without exposing internal details
                 return [TextContent(type="text", text=f"Error: {str(e)}")]
 
-    async def _handle_tool(self, name: str, args: dict[str, Any]) -> str:
+    async def _handle_tool(
+        self, name: str, args: dict[str, Any], *, access_filter: dict[str, Any] | None = None
+    ) -> str:
         """Handle individual tool calls.
 
         Args:
             name: Tool name
             args: Tool arguments
+            access_filter: Server-supplied Qdrant filter for recall and search.
 
         Returns:
             Result string
         """
+        # A hosting server can restrict reads independently of client-supplied arguments.
+        read_filters: dict[str, Any] = {"__filter": access_filter} if access_filter else {}
         if name == "memoria_store":
             # Build metadata from explicit metadata param + project shortcut
             metadata = dict(args.get("metadata") or {})
@@ -836,16 +841,13 @@ class MemoriaServer:
                 date_from = None
                 date_to = parse_datetime(date_to_str) if date_to_str else None
 
-            # Build filters for date range
-            filters = None
             if date_from or date_to:
-                filters = {}
                 created_at_range = {}
                 if date_from:
                     created_at_range["gte"] = date_from.isoformat()
                 if date_to:
                     created_at_range["lte"] = date_to.isoformat()
-                filters["created_at"] = created_at_range
+                read_filters["created_at"] = created_at_range
 
             results = await self.memory_manager.recall(
                 query=query,
@@ -855,7 +857,7 @@ class MemoriaServer:
                 text_match=args.get("text_match"),
                 hybrid=args.get("hybrid", False),
                 graph_manager=self.graph_manager,
-                filters=filters,
+                filters=read_filters or None,
             )
 
             if not results:
@@ -910,6 +912,7 @@ class MemoriaServer:
                 text_match=args.get("text_match"),
                 date_from=search_date_from,
                 date_to=search_date_to,
+                filters=read_filters or None,
             )
 
             if not results:

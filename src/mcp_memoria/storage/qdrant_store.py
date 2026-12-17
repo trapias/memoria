@@ -12,6 +12,7 @@ from qdrant_client.models import (
     Distance,
     FieldCondition,
     Filter,
+    HasIdCondition,
     MatchAny,
     MatchText,
     MatchValue,
@@ -548,7 +549,20 @@ class QdrantStore:
         must_conditions = []
 
         for key, value in conditions.items():
-            if key == "__text_match":
+            if key == "__filter":
+                # Keep nested should/must_not clauses grouped under the outer AND.
+                must_conditions.append(Filter.model_validate(value))
+            elif key == "__memory_ids":
+                # A relation can reference either a point or a chunked memory's parent.
+                must_conditions.append(
+                    Filter(
+                        should=[
+                            HasIdCondition(has_id=value),
+                            FieldCondition(key="parent_id", match=MatchAny(any=value)),
+                        ]
+                    )
+                )
+            elif key == "__text_match":
                 # Split into words and create AND conditions for each word
                 # This ensures all words must be present (AND logic)
                 # Lowercase for case-insensitive matching
