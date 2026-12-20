@@ -1,24 +1,24 @@
 ---
-updated: 2026-02-28 16:31:16
+updated: "2026-12-20"
 ---
 
 # MCP Memoria
 
-> **Unlimited, persistent, local-first AI memory — 100% private, 100% yours.**
+MCP Memoria gives your AI assistants a shared, searchable memory across sessions. Save a deployment procedure in Claude Code, recall it in Codex and link it to the incident that prompted it. Each client keeps its own working context.
 
-Ever had to re-explain your project context to Claude every single session? Switching between Claude Code, Cursor, and Windsurf and losing the thread every time? Wish your AI assistant actually remembered who you are, how you work, and what you've already solved?
+The default Docker setup stores memories in Qdrant and uses Ollama on your machine for embeddings. PostgreSQL adds a knowledge graph and work tracking. A local language model is optional for reflection and observation.
 
-**MCP Memoria fixes all of that.**
+[Quick start](#quick-start) · [MCP tools](#available-tools) · [Configuration](#configuration) · [Backup and restore](#backup-and-restore) · [Latest release](https://github.com/trapias/memoria/releases/latest)
 
-It's a Model Context Protocol (MCP) server that brings persistent, semantic, and structured memory to any compatible client — Claude Code, Claude Desktop, Cursor, Windsurf, OpenCode, and more. Everything runs on your machine. No cloud. No storage limits. No subscription.
+[![Support MCP Memoria on Buy Me a Coffee](https://bmc-cdn.nyc3.digitaloceanspaces.com/BMC-button-images/custom_images/orange_img.png)](https://www.buymeacoffee.com/trapias)
 
 -----
 
 ## Why MCP Memoria?
 
 - **Unlimited storage** — no caps, no quotas, no plan tiers
-- **100% local & private** — all data stays on your machine, zero cloud dependencies
-- **MCP native** — works with any MCP-compatible client out of the box
+- **Local inference** — run embeddings and optional language models on your own hardware
+- **MCP clients** — connect Claude Code, Codex, Cursor, OpenCode or other compatible clients over stdio
 - **Knowledge Graph** — typed relationships between memories with graph traversal
 - **Built-in Time Tracking** — track work sessions per client and project directly from your AI assistant
 - **Web UI included** — browser-based memory explorer and graph visualization
@@ -26,7 +26,9 @@ It's a Model Context Protocol (MCP) server that brings persistent, semantic, and
 
 -----
 
-## Quick Start (5 minutes with Docker)
+## Quick start
+
+> **Upgrading from an earlier version?** [Version 1.10.0](https://github.com/trapias/memoria/releases/tag/v1.10.0) fixes a loop that could exhaust memory when saving long text without separators. [Update the server image](#update) and restart your MCP session. You can keep your existing vectors and embedding model.
 
 ### Prerequisites
 
@@ -55,14 +57,14 @@ This starts:
 
 |Service   |Port|Description                        |
 |----------|----|-----------------------------------|
-|Qdrant    |6333|Vector database for semantic search|
+|Qdrant    |6333, 6334|Vector database (REST and gRPC)|
 |PostgreSQL|5433|Knowledge Graph + Time Tracking    |
 |Web UI    |3000|Browser-based memory explorer      |
 |REST API  |8765|Custom integrations                |
 
 ### Step 2 — Configure your MCP client
 
-Each MCP session spawns its own Memoria container via `docker run`. This ensures **isolated WorkingMemory per session** — no risk of context confusion between concurrent sessions.
+Each client starts its own Memoria process with `docker run`. The examples below use the development password from the Compose file. If you set `POSTGRES_PASSWORD`, update `MEMORIA_DATABASE_URL` in your client too. Keep this setup on a trusted network.
 
 **Claude Code** (CLI):
 
@@ -188,7 +190,7 @@ MEMORIA_QDRANT_PORT = "6333"
 Open your client and type:
 
 ```
-Show me the memoria stats
+Call memoria_stats and show me the number of memories and Qdrant points.
 ```
 
 If you see statistics, Memoria is working. Also visit <http://localhost:3000> for the Web UI.
@@ -216,11 +218,11 @@ docker compose -f docker-compose.server.yml down -v
 docker compose -f docker-compose.server.yml pull
 docker compose -f docker-compose.server.yml up -d
 
-# The MCP client image updates automatically — docker run pulls :latest on next session
+# Refresh the separate image used by stdio clients
 docker pull ghcr.io/trapias/memoria:latest
 ```
 
-To pin a specific version, replace `:latest` with a version tag (e.g., `:1.3.0`) in your MCP client config.
+Restart the MCP session to use the downloaded image. To pin a release, use the same numeric tag in both the client configuration and the Compose file, for example `ghcr.io/trapias/memoria:1.10.0` and `ghcr.io/trapias/memoria-ui:1.10.0`. See the [changelog](CHANGELOG.md) for release details.
 
 -----
 
@@ -251,7 +253,7 @@ Accumulate knowledge on a domain over time. Use *Reflection* to synthesize insig
 |Type          |Description             |Examples                                         |
 |--------------|------------------------|-------------------------------------------------|
 |**Episodic**  |Events and conversations|"Deployed v2.1.0 today", "Meeting about new auth"|
-|**Semantic**  |Facts and knowledge     |API endpoints, passwords, best practices         |
+|**Semantic**  |Facts and knowledge     |API endpoints, terminology, best practices         |
 |**Procedural**|Workflows and procedures|How to deploy, dev environment setup             |
 
 ### Advanced hybrid search
@@ -285,16 +287,14 @@ LLM-powered tools to reason over your memories — not just storage, but real co
 
 ### Content Chunking
 
-When a memory exceeds `MEMORIA_CHUNK_SIZE` characters (default 500), it is automatically split into overlapping chunks. Each chunk is stored as a separate Qdrant point with its own embedding, linked to the original memory via a `parent_id`.
+A long memory has one logical ID but can occupy several Qdrant points. Each point stores an embedding for one chunk. Search can match any chunk, and recall groups matches by `parent_id` so you see one result per memory.
 
-**How it works:**
+Memoria prefers paragraph, sentence and word boundaries. When there is no separator, it uses windows of `MEMORIA_CHUNK_SIZE` characters (default 500) with `MEMORIA_CHUNK_OVERLAP` characters in common (default 50). For example, 501 continuous characters produce two windows covering characters 1–500 and 451–501. Splitting stops at the end of the text.
 
-- **Store**: long content → TextChunker → N chunks → N embeddings → N Qdrant points (same `parent_id`)
-- **Recall/Search**: query matches individual chunks; results are deduplicated by `parent_id`, returning the full original content
-- **Update**: content changes delete all existing chunks and re-create them; metadata-only changes propagate to every chunk
-- **Delete**: removes all points belonging to the logical memory
-
-Chunking is transparent — callers always see complete memories, never individual chunks.
+- **Read** a complete memory with `memoria_get` and its logical UUID.
+- **Update** prepares the new chunks and embeddings before replacing old points. Metadata changes apply to every chunk.
+- **Delete** removes all points for the logical memory.
+- **Inspect** `memoria_stats` to distinguish logical memories from stored points and identify groups missing their first chunk. See [repairing incomplete memories](#repairing-incomplete-memories).
 
 ### Time Tracking
 
@@ -334,7 +334,7 @@ Browser interface at [localhost:3000](http://localhost:3000) with:
 
 ### More features
 
-- **Memory Consolidation** — automatically merges similar memories to reduce redundancy
+- **Memory consolidation** — preview duplicates and merge only candidates with identical full text
 - **Forgetting Curve** — natural decay of unused, low-importance memories
 - **Backup & Restore** — full export/import including vectors
 - **Multi-node Sync** — incremental bidirectional sync between machines
@@ -392,10 +392,10 @@ Browser interface at [localhost:3000](http://localhost:3000) with:
 |`memoria_search`     |Advanced search with filters (supports `text_match` keyword filter)  |
 |`memoria_update`     |Update existing memories                                             |
 |`memoria_delete`     |Delete memories                                                      |
-|`memoria_consolidate`|Merge similar memories                                               |
+|`memoria_consolidate`|Preview duplicate merges and forgetting with `dry_run=true`            |
 |`memoria_export`     |Export to JSON/JSONL (optional vector export)                        |
 |`memoria_import`     |Import from file (merge or replace mode)                             |
-|`memoria_stats`      |View system statistics                                               |
+|`memoria_stats`      |Count logical memories, Qdrant points and groups missing chunk zero    |
 |`memoria_set_context`|Set current project/file context                                     |
 |`memoria_reflect`    |LLM reasoning over memories (synthesis, timeline, comparison, analysis)|
 |`memoria_observe`    |Find memory clusters and generate higher-level observations          |
@@ -548,8 +548,8 @@ Update memory [id] to include the new API version
 Delete all memories about the old authentication system
 Forget the deprecated deployment process
 
-# Consolidate similar memories
-Consolidate memories to merge duplicates
+# Preview consolidation before applying changes
+Run memoria_consolidate with dry_run=true and show me what would change.
 
 # Export/Import
 Export all memories to backup.json
@@ -604,7 +604,7 @@ Time tracking supports:
 
 2. **Use context**: Set project context when working on specific projects to keep memories organized
 
-3. **Regular consolidation**: Run consolidation periodically to merge similar memories and reduce redundancy
+3. **Review duplicates** with `memoria_consolidate` in dry-run mode. Similarity identifies candidates. Only matching full text qualifies for a merge.
 
 4. **Importance levels**: Mention importance for critical information: "This is important: never delete the production database"
 
@@ -629,8 +629,8 @@ All settings via environment variables with the `MEMORIA_` prefix:
 |`MEMORIA_LLM_MODEL`            |`llama3.2`              |LLM for reflect and observe tools                |
 |`MEMORIA_CACHE_ENABLED`        |`true`                  |Enable embedding cache                            |
 |`MEMORIA_CACHE_PATH`           |`~/.mcp-memoria/cache`  |Path for embedding cache                          |
-|`MEMORIA_CHUNK_SIZE`           |`500`                   |Max characters per chunk                          |
-|`MEMORIA_CHUNK_OVERLAP`        |`50`                    |Overlap between consecutive chunks                |
+|`MEMORIA_CHUNK_SIZE`           |`500`                   |Target size in characters                          |
+|`MEMORIA_CHUNK_OVERLAP`        |`50`                    |Hard split overlap, from 0 to chunk size minus 1                |
 |`MEMORIA_DATABASE_URL`         |—                       |PostgreSQL URL (Knowledge Graph + Time Tracking)  |
 |`MEMORIA_LOG_LEVEL`            |`INFO`                  |Logging level (DEBUG, INFO, WARNING, ERROR)       |
 |`MEMORIA_LOG_FILE`             |—                       |Path to log file (in addition to stderr)          |
@@ -640,7 +640,7 @@ All settings via environment variables with the `MEMORIA_` prefix:
 
 ### Inference backend (Ollama / MLX)
 
-Embeddings and chat (used by `reflect`/`observe`) can each run on **Ollama** (default) or on an **OpenAI-compatible local server** such as [omlx](https://github.com/) / `mlx_lm.server` — useful on Apple Silicon. The MLX backend is a plain HTTP client (no `mlx` libraries are imported), so it only activates when explicitly selected.
+Embeddings and chat (used by `reflect`/`observe`) can each run on **Ollama** (default) or on an **OpenAI-compatible local server** such as `omlx` / `mlx_lm.server` — useful on Apple Silicon. The MLX backend is a plain HTTP client (no `mlx` libraries are imported), so it only activates when explicitly selected.
 
 |Variable                          |Default                       |Description                                          |
 |----------------------------------|------------------------------|-----------------------------------------------------|
@@ -663,10 +663,10 @@ Embeddings and chat (used by `reflect`/`observe`) can each run on **Ollama** (de
 |`MEMORIA_DEFAULT_MEMORY_TYPE`       |`episodic`|Default memory type for storage      |
 |`MEMORIA_DEFAULT_RECALL_LIMIT`      |`5`    |Default number of results for recall    |
 |`MEMORIA_MIN_SIMILARITY_SCORE`      |`0.5`  |Minimum similarity threshold for recall |
-|`MEMORIA_CONSOLIDATION_THRESHOLD`   |`0.9`  |Similarity threshold for consolidation  |
+|`MEMORIA_CONSOLIDATION_THRESHOLD`   |`0.9`  |Similarity threshold for duplicate candidates  |
 |`MEMORIA_FORGETTING_DAYS`           |`30`   |Days before forgetting unused memories  |
 |`MEMORIA_MIN_IMPORTANCE_THRESHOLD`  |`0.3`  |Minimum importance to retain during forgetting|
-|`MEMORIA_DB_MIGRATE`                |`false`|Run database migrations on startup      |
+|`MEMORIA_DB_MIGRATE`                |`true` |Run database migrations on startup      |
 |`MEMORIA_DB_POOL_MIN`               |`2`    |Minimum database connection pool size   |
 |`MEMORIA_DB_POOL_MAX`               |`10`   |Maximum database connection pool size   |
 |`MEMORIA_WORK_MAX_PARALLEL_SESSIONS`|`5`    |Max parallel active/paused work sessions (0 = unlimited; confirmation still required beyond 3)|
@@ -779,12 +779,12 @@ Environment variable: `MEMORIA_SKIP_UPDATE_CHECK=true` disables the startup upda
 
 ### Local Python + Docker backend
 
-For developers who want to modify Memoria or avoid Docker for the MCP process.
+Use Python 3.11 or newer. Install the `postgres` extra for graph and time tracking. The base package supports both MCP Python SDK 1.x (from 1.25) and 2.x. Version 1.10.0 was tested with 1.30.0, 2.3.0 and 2.4.0.
 
 ```bash
 git clone https://github.com/trapias/memoria.git
 cd memoria
-pip install -e .
+python -m pip install -e ".[postgres]"
 
 cd docker
 docker network create memoria-network 2>/dev/null || true
@@ -871,7 +871,7 @@ MEMORIA_OLLAMA_HOST = "http://localhost:11434"
 
 </details>
 
-Update: `git pull && pip install -e .` or `mcp-memoria --update`
+To update a source checkout, run `git pull --ff-only && python -m pip install -e ".[postgres]"` from the repository root.
 
 ### Qdrant only (minimal setup)
 
@@ -912,9 +912,12 @@ For scenarios where you can't spawn processes (web apps, remote access):
 
 ```bash
 # Start HTTP server
-cd docker && docker-compose -f docker-compose.http.yml up -d
+cd docker && docker compose -f docker-compose.http.yml up -d
+```
 
-# Configure Claude to connect via URL
+Add the SSE URL to your client configuration.
+
+```json
 {
   "mcpServers": {
     "memoria": {
@@ -933,7 +936,20 @@ cd docker && docker-compose -f docker-compose.http.yml up -d
 
 ## Backup and restore
 
+### Repairing incomplete memories
+
+Earlier versions could leave long memories without chunk zero after consolidation. If `memoria_stats` reports these groups, [back up Qdrant](#manual-backup) first. From a source checkout, use the same Qdrant connection, chunk settings and embedding model as the server.
+
+```bash
+# Preview repairs without writing any points
+python scripts/repair_missing_chunk0.py
+```
+
+Review the report before adding `--apply`. The script only recreates the first chunk when it can reproduce the surviving chunks exactly.
+
 ### Manual backup
+
+Run the following commands from a source checkout. These backups cover Qdrant. Back up PostgreSQL separately to preserve graph relations and work sessions.
 
 ```bash
 # Full backup with vectors (recommended)
@@ -1120,7 +1136,7 @@ Make sure backend services are running **before** launching your client:
 
 ```bash
 # Qdrant
-curl http://localhost:6333/health
+curl http://localhost:6333/readyz
 
 # Ollama
 curl http://localhost:11434/api/tags
@@ -1142,7 +1158,7 @@ docker exec memoria-postgres pg_isready -U memoria
 
 - Run `memoria_stats` to verify memories are being stored
 - Check that the embedding model is working
-- Try consolidating memories if you have many similar entries
+- Use `memoria_get` with the exact ID or pass `explain: true` to `memoria_recall` to inspect ranking
 
 ### Slow performance
 
@@ -1203,8 +1219,6 @@ Contributions are welcome! Please read CONTRIBUTING.md before opening a PR.
 - **Found a bug?** Open an [Issue](https://github.com/trapias/memoria/issues)
 - **Have an idea?** Start a [Discussion](https://github.com/trapias/memoria/discussions)
 - **Like the project?** A star on GitHub goes a long way!
-
-<a href="https://www.buymeacoffee.com/trapias" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 60px !important;width: 217px !important;" ></a>
 
 -----
 
