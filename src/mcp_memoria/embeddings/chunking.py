@@ -1,8 +1,8 @@
 """Text chunking utilities for processing documents."""
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Iterator
 
 from pydantic import BaseModel
 
@@ -198,6 +198,9 @@ class TextChunker:
         Yields:
             TextChunk objects
         """
+        if not 0 <= self.config.chunk_overlap < self.config.chunk_size:
+            raise ValueError("chunk_overlap must be non-negative and smaller than chunk_size")
+
         start = 0
         while start < len(text):
             end = min(start + self.config.chunk_size, len(text))
@@ -211,6 +214,8 @@ class TextChunker:
                     metadata=metadata.copy(),
                 )
 
+            if end == len(text):
+                break
             start = end - self.config.chunk_overlap
 
     def _get_overlap(self, text: str) -> str:

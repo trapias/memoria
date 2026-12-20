@@ -1,11 +1,13 @@
 """Tests for text chunking."""
 
+from itertools import islice
+
 import pytest
 
 from mcp_memoria.embeddings.chunking import (
+    ChunkingConfig,
     TextChunk,
     TextChunker,
-    ChunkingConfig,
     chunk_for_embedding,
 )
 
@@ -45,6 +47,33 @@ class TestTextChunker:
         chunks = chunker.chunk(long_text)
 
         assert len(chunks) > 1
+
+    @pytest.mark.parametrize(
+        ("length", "expected"),
+        [
+            (500, [(0, 500)]),
+            (501, [(0, 500), (450, 501)]),
+            (950, [(0, 500), (450, 950)]),
+            (951, [(0, 500), (450, 950), (900, 951)]),
+        ],
+    )
+    def test_continuous_text_stops_at_last_window(self, length, expected, monkeypatch):
+        chunker = TextChunker()
+        text = ("文字列" * length)[:length]
+        split = chunker._hard_split
+        # Bound the regression to one extra window so a repeat cannot exhaust RAM.
+        monkeypatch.setattr(
+            chunker, "_hard_split", lambda *args: islice(split(*args), len(expected) + 1)
+        )
+        chunks = chunker.chunk(text)
+        assert [(c.start_idx, c.end_idx) for c in chunks] == expected
+        assert chunks[0].text + "".join(c.text[50:] for c in chunks[1:]) == text
+
+    @pytest.mark.parametrize("overlap", [-1, 500, 501])
+    def test_invalid_hard_split_step(self, overlap):
+        chunker = TextChunker(ChunkingConfig(chunk_overlap=overlap))
+        with pytest.raises(ValueError, match="chunk_overlap"):
+            next(chunker._hard_split("x" * 501, {}, 0))
 
     def test_chunk_indices(self):
         """Test that chunk indices are sequential."""
