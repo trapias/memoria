@@ -1,5 +1,5 @@
 ---
-updated: "2026-12-20"
+updated: "2026-12-23"
 ---
 
 # MCP Memoria
@@ -9,6 +9,12 @@ MCP Memoria gives your AI assistants a shared, searchable memory across sessions
 The default Docker setup stores memories in Qdrant and uses Ollama on your machine for embeddings. PostgreSQL adds a knowledge graph and work tracking. A local language model is optional for reflection and observation.
 
 [Quick start](#quick-start) · [MCP tools](#available-tools) · [Configuration](#configuration) · [Backup and restore](#backup-and-restore) · [Latest release](https://github.com/trapias/memoria/releases/latest)
+
+**[▶ Watch the 53-second terminal demo](https://raw.githubusercontent.com/trapias/memoria/main/.github/assets/memoria-with-github-skill.mp4)**
+
+A local assistant saves a note on Monday and recalls it in a fresh session on Friday after a Docker restart. The demo then shows how the `github-issue` workflow records time in Memoria and updates GitHub Projects.
+
+[![Terminal showing the assistant recalling the podcast location, time and equipment after a restart](.github/assets/memoria-demo.png)](https://raw.githubusercontent.com/trapias/memoria/main/.github/assets/memoria-with-github-skill.mp4)
 
 [![Support MCP Memoria on Buy Me a Coffee](https://bmc-cdn.nyc3.digitaloceanspaces.com/BMC-button-images/custom_images/orange_img.png)](https://www.buymeacoffee.com/trapias)
 
