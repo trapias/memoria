@@ -10,11 +10,11 @@ The default Docker setup stores memories in Qdrant and uses Ollama on your machi
 
 [Quick start](#quick-start) · [MCP tools](#available-tools) · [Configuration](#configuration) · [Backup and restore](#backup-and-restore) · [Latest release](https://github.com/trapias/memoria/releases/latest)
 
-**[▶ Watch the 53-second terminal demo](https://raw.githubusercontent.com/trapias/memoria/main/.github/assets/memoria-with-github-skill.mp4)**
+**Watch the 53-second terminal demo**
 
 A local assistant saves a note on Monday and recalls it in a fresh session on Friday after a Docker restart. The demo then shows how the `github-issue` workflow records time in Memoria and updates GitHub Projects.
 
-[![Terminal showing the assistant recalling the podcast location, time and equipment after a restart](.github/assets/memoria-demo.png)](https://raw.githubusercontent.com/trapias/memoria/main/.github/assets/memoria-with-github-skill.mp4)
+https://github.com/user-attachments/assets/ef823d16-8a0e-4f6f-855b-4047bdc7c336
 
 [![Support MCP Memoria on Buy Me a Coffee](https://bmc-cdn.nyc3.digitaloceanspaces.com/BMC-button-images/custom_images/orange_img.png)](https://www.buymeacoffee.com/trapias)
 
